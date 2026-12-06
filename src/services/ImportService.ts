@@ -7,9 +7,52 @@ import { ensureAntigravityTrigger } from '../utils/antigravityRules';
 import { resolveActiveAntigravityProfile } from '../antigravity/behaviorProfile';
 import { AntigravityBehaviorProfile } from '../antigravity/behavior';
 
-/** Options de l'import. `antigravityProfile` : port injectable ; par défaut, le profil actif. */
+/** Aperçu d'une âme proposé à la relecture. */
+export interface SoulPreview {
+  /** Nom du fichier, par exemple GEMINI.md. */
+  name: string;
+  /** Chemin du fichier source dans le catalogue. */
+  source: string;
+  /** Contenu intégral : exactement ce qui sera écrit. */
+  content: string;
+}
+
+/**
+ * Relecture d'une âme avant son écriture dans un profil global (règle de sécurité 06, « barrière
+ * humaine ») : le contenu intégral est montré en lecture seule, puis « Installer / Annuler ».
+ */
+export interface SoulReviewPort {
+  showContent(preview: SoulPreview): Promise<void>;
+  /** Fenêtre modale « Installer / Annuler » ; vrai si l'utilisateur installe. */
+  confirmInstall(message: string, detail: string): Promise<boolean>;
+}
+
+/** Options de l'import ; chaque port est injectable pour les tests. */
 export interface ImportOptions {
+  /** Profil d'Antigravity ; par défaut, le profil actif. */
   antigravityProfile?: AntigravityBehaviorProfile;
+  /**
+   * Cartes connues du serveur. Fournies, elles font foi : la carte demandée y est retrouvée par son
+   * identifiant, sa portée, son type et son chemin, et c'est la carte connue qui est importée.
+   */
+  knownItems?: readonly ResourceItem[];
+  /** Dossier global d'Antigravity ; par défaut, celui des réglages. */
+  globalAntigravityPath?: string;
+  /** Dossier global de Claude Code ; par défaut, celui des réglages. */
+  globalClaudePath?: string;
+  /** Relecture d'une âme avant son écriture dans un profil global ; sans elle, l'écriture est refusée. */
+  soulReview?: SoulReviewPort;
+  /** Horloge injectable, pour le nom de la sauvegarde. */
+  now?: () => Date;
+}
+
+export interface ImportResult {
+  success: boolean;
+  targetPath?: string;
+  error?: string;
+  notice?: string;
+  /** Vrai si l'utilisateur a annulé à la relecture : rien n'a été écrit. */
+  cancelled?: boolean;
 }
 
 export class ImportService {
@@ -22,12 +65,13 @@ export class ImportService {
     destinationScope: 'global' | 'local',
     workspace: WorkspaceContext,
     options: ImportOptions = {}
-  ): Promise<{ success: boolean; targetPath?: string; error?: string; notice?: string }> {
+  ): Promise<ImportResult> {
     try {
+      const resolved = options.knownItems ? this.resolveKnownItem(item, options.knownItems) : item;
       if (destinationScope === 'global') {
-        return await this.importToGlobal(item, options);
+        return await this.importToGlobal(resolved, options);
       } else {
-        return await this.importToLocal(item, workspace, options);
+        return await this.importToLocal(resolved, workspace, options);
       }
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
@@ -38,24 +82,47 @@ export class ImportService {
     }
   }
 
+  /** Carte connue du serveur qui correspond à la demande (identifiant, portée, type et chemin). */
+  public static findKnownItem(requested: ResourceItem, knownItems: readonly ResourceItem[]): ResourceItem | undefined {
+    return knownItems.find(
+      (known) =>
+        known.id === requested.id &&
+        known.scope === requested.scope &&
+        known.type === requested.type &&
+        known.path === requested.path
+    );
+  }
+
+  /**
+   * Retrouve la carte demandée par la page parmi les cartes connues du serveur. Une demande sans
+   * carte connue correspondante est refusée : seul le chemin de la carte connue est utilisé.
+   */
+  private static resolveKnownItem(requested: ResourceItem, knownItems: readonly ResourceItem[]): ResourceItem {
+    const known = this.findKnownItem(requested, knownItems);
+    if (!known) {
+      throw new Error(
+        `« ${requested.name || requested.id} » ne correspond à aucune ressource chargée : actualisez la vue, puis réessayez.`
+      );
+    }
+    return known;
+  }
+
   /**
    * Import vers la configuration globale PC
    */
   private static async importToGlobal(
     item: ResourceItem,
     options: ImportOptions = {}
-  ): Promise<{ success: boolean; targetPath: string; notice?: string }> {
-    const globalPath = getEffectiveGlobalAntigravityPath();
+  ): Promise<ImportResult> {
+    const globalPath = options.globalAntigravityPath ?? getEffectiveGlobalAntigravityPath();
 
     if (item.type === 'soul') {
       const targetFile =
         item.targetTool === 'claude-code'
-          ? path.join(getEffectiveGlobalClaudePath(), 'CLAUDE.md')
+          ? path.join(options.globalClaudePath ?? getEffectiveGlobalClaudePath(), 'CLAUDE.md')
           : path.join(path.dirname(globalPath), 'GEMINI.md');
 
-      await fs.promises.mkdir(path.dirname(targetFile), { recursive: true });
-      await fs.promises.copyFile(item.path, targetFile);
-      return { success: true, targetPath: targetFile };
+      return await this.importSoulToGlobal(item, targetFile, options);
     }
 
     if (item.type === 'skill' || item.type === 'workflow') {
@@ -98,6 +165,75 @@ export class ImportService {
 
       return { success: true, targetPath: targetFile, notice };
     }
+  }
+
+  /**
+   * Âme vers un profil global : relecture obligatoire (contenu intégral en lecture seule, puis
+   * « Installer / Annuler »), sauvegarde de l'ancien fichier, puis écriture de ce qui a été montré.
+   */
+  private static async importSoulToGlobal(
+    item: ResourceItem,
+    targetFile: string,
+    options: ImportOptions
+  ): Promise<ImportResult> {
+    if (!path.isAbsolute(targetFile)) {
+      throw new Error('Le dossier du profil global est introuvable : vérifiez les réglages de chemins.');
+    }
+    if (!options.soulReview) {
+      throw new Error("La relecture de l'âme n'est pas disponible : rien n'a été écrit.");
+    }
+
+    // Le fichier source n'est lu qu'une fois : ce qui est montré est exactement ce qui sera écrit
+    const content = await fs.promises.readFile(item.path);
+    const name = item.name || path.basename(targetFile);
+    const plannedBackup = fs.existsSync(targetFile) ? this.soulBackupPath(targetFile, options.now) : undefined;
+
+    await options.soulReview.showContent({ name, source: item.path, content: content.toString('utf8') });
+    const detail = [
+      `Source : ${item.path}`,
+      `Cible : ${targetFile}`,
+      plannedBackup
+        ? `Action : remplace le fichier existant ; l'ancien contenu sera sauvegardé dans ${path.basename(plannedBackup)}, à côté de la cible.`
+        : 'Action : crée le fichier.',
+      '',
+      "Ce fichier sera lu comme instruction par votre agent, dans tous vos projets. Relisez le contenu affiché dans l'éditeur avant de l'installer.",
+    ].join('\n');
+    const confirmed = await options.soulReview.confirmInstall(`Installer l'âme « ${name} » depuis le catalogue ?`, detail);
+    if (!confirmed) {
+      return { success: false, cancelled: true, error: "Import annulé à la relecture : rien n'a été écrit." };
+    }
+
+    await fs.promises.mkdir(path.dirname(targetFile), { recursive: true });
+    let backup: string | undefined;
+    if (fs.existsSync(targetFile)) {
+      backup = plannedBackup && !fs.existsSync(plannedBackup) ? plannedBackup : this.soulBackupPath(targetFile, options.now);
+      await fs.promises.copyFile(targetFile, backup, fs.constants.COPYFILE_EXCL);
+    }
+    await fs.promises.writeFile(targetFile, content);
+
+    return {
+      success: true,
+      targetPath: targetFile,
+      ...(backup ? { notice: `L'ancienne âme a été sauvegardée dans ${backup}.` } : {}),
+    };
+  }
+
+  /**
+   * Sauvegarde de l'ancienne âme, à côté de la cible : `<nom>.<AAAAMMJJ-HHMMSS>.bak`. Ni Antigravity
+   * (âmes globales : liste fermée de noms, `GLOBAL_SOUL_FILES`) ni Claude Code (`CLAUDE.md` et
+   * `rules/*.md`) ne chargent un tel fichier.
+   */
+  private static soulBackupPath(targetFile: string, now: () => Date = () => new Date()): string {
+    const date = now();
+    const two = (n: number) => String(n).padStart(2, '0');
+    const stamp =
+      `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}` +
+      `-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
+    let candidate = `${targetFile}.${stamp}.bak`;
+    for (let index = 2; fs.existsSync(candidate); index++) {
+      candidate = `${targetFile}.${stamp}-${index}.bak`;
+    }
+    return candidate;
   }
 
   /**

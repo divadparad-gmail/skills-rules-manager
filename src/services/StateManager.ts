@@ -14,6 +14,7 @@ import { DeleteService } from './DeleteService';
 import { DuplicateService } from './DuplicateService';
 import { ScenarioManager } from './ScenarioManager';
 import { presenterBanc } from '../ui/bancEssaiPresentation';
+import { createVsCodeSoulReview } from '../ui/vscodeDeployReview';
 import { applyAntigravityIndexHeaders } from './antigravityBootCost';
 import { computeAntigravityDynamicCosts } from './antigravityDynamicCosts';
 import { readAntigravityHooks } from './antigravityHooks';
@@ -431,6 +432,13 @@ export class StateManager {
     return find(await this.loadFullState()) ?? find(await this.loadFullState(true));
   }
 
+  /** Cartes de l'état chargé (catalogue, Global, Local) ; l'état est rechargé si la carte demandée n'y figure pas. */
+  private static async loadedItemsFor(requested: ResourceItem): Promise<ResourceItem[]> {
+    const all = (state: ManagerFullState) => [...(state.nasResources || []), ...state.globalResources, ...state.localResources];
+    const cached = all(await this.loadFullState());
+    return ImportService.findKnownItem(requested, cached) ? cached : all(await this.loadFullState(true));
+  }
+
   public static broadcastState(state: ManagerFullState): void {
     this.cachedState = state;
     for (const listener of this.listeners) {
@@ -482,9 +490,16 @@ export class StateManager {
     destinationScope: 'global' | 'local'
   ): Promise<{ success: boolean; targetPath?: string; error?: string }> {
     const workspace = WorkspaceDetector.detectWorkspace();
-    const result = await ImportService.importResource(item, destinationScope, workspace);
+    // La carte envoyée par la page ne fait pas foi : elle est retrouvée dans l'état chargé, et une
+    // âme destinée au profil global passe par la relecture (contenu intégral, puis « Installer »).
+    const result = await ImportService.importResource(item, destinationScope, workspace, {
+      knownItems: await this.loadedItemsFor(item),
+      soulReview: createVsCodeSoulReview(),
+    });
 
-    if (result.success) {
+    if (result.cancelled) {
+      vscode.window.showInformationMessage(`Import de "${item.name || item.id}" annulé : rien n'a été écrit.`);
+    } else if (result.success) {
       const destLabel = destinationScope === 'global' ? 'Global PC' : 'Projet Local';
       // Une portée élargie ou des motifs morts doivent rester visibles : avertissement plutôt qu'information
       const show = result.notice?.includes('⚠️') ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;

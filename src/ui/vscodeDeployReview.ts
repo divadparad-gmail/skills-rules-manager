@@ -15,8 +15,12 @@ import {
   ReviewableResource,
   detectAgentsDirName,
 } from '../deploy/deployReview';
+import { SoulPreview, SoulReviewPort } from '../services/ImportService';
 
 export const MANIFEST_PREVIEW_SCHEME = 'antigravity-manifest';
+
+/** Contenu d'un aperçu : son nom, son origine et le texte qui sera écrit. */
+type PreviewContent = Pick<ReviewableResource, 'name' | 'registryName' | 'manifest'>;
 
 /** Contenus des aperçus ouverts, indexés par URI. */
 class ManifestPreviewProvider implements vscode.TextDocumentContentProvider {
@@ -27,7 +31,7 @@ class ManifestPreviewProvider implements vscode.TextDocumentContentProvider {
     return this.contents.get(uri.toString()) ?? '';
   }
 
-  public register(resource: ReviewableResource): vscode.Uri {
+  public register(resource: PreviewContent): vscode.Uri {
     this.counter += 1;
     const uri = vscode.Uri.from({
       scheme: MANIFEST_PREVIEW_SCHEME,
@@ -57,25 +61,33 @@ export function registerManifestPreview(context: vscode.ExtensionContext): void 
   );
 }
 
+/** Ouvre le contenu dans un document en lecture seule. */
+async function showPreview(content: PreviewContent): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(previewProvider.register(content));
+  await vscode.languages.setTextDocumentLanguage(document, 'markdown');
+  await vscode.window.showTextDocument(document, { preview: true });
+}
+
+/** Fenêtre modale « Installer / Annuler » ; vrai si l'utilisateur installe. */
+async function confirmInstall(message: string, detail: string): Promise<boolean> {
+  const choice = await vscode.window.showWarningMessage(
+    message,
+    { modal: true, detail },
+    'Installer'
+  );
+  return choice === 'Installer';
+}
+
 /** Construit le port d'interaction ; `report` route les comptes rendus. */
 export function createVsCodeDeployReview(
   report: (level: 'info' | 'error', message: string) => void
 ): DeployReviewPort {
   return {
     async showManifest(resource: ReviewableResource): Promise<void> {
-      const document = await vscode.workspace.openTextDocument(previewProvider.register(resource));
-      await vscode.languages.setTextDocumentLanguage(document, 'markdown');
-      await vscode.window.showTextDocument(document, { preview: true });
+      await showPreview(resource);
     },
 
-    async confirmInstall(message: string, detail: string): Promise<boolean> {
-      const choice = await vscode.window.showWarningMessage(
-        message,
-        { modal: true, detail },
-        'Installer'
-      );
-      return choice === 'Installer';
-    },
+    confirmInstall,
 
     async resolveConflict(message: string): Promise<'overwrite' | 'increment' | undefined> {
       const choice = await vscode.window.showWarningMessage(
@@ -90,6 +102,19 @@ export function createVsCodeDeployReview(
     },
 
     report,
+  };
+}
+
+/**
+ * Relecture d'une âme avant son import dans un profil global : même aperçu en lecture seule et
+ * même fenêtre « Installer / Annuler » que le parcours d'installation de la vue Découverte.
+ */
+export function createVsCodeSoulReview(): SoulReviewPort {
+  return {
+    async showContent(preview: SoulPreview): Promise<void> {
+      await showPreview({ registryName: 'Catalogue', name: preview.name.replace(/\.md$/i, ''), manifest: preview.content });
+    },
+    confirmInstall,
   };
 }
 
