@@ -51,6 +51,7 @@ Un fichier écrit dans `.agents/`, `.claude/`, un profil global ou un partage d'
 - Une détection heuristique des tournures suspectes est utile **pour avertir, pas pour bloquer**. Exemples de tournures : lire des fichiers ou des secrets du poste, envoyer des données vers une URL, cacher une action à l'utilisateur, « ignore les instructions précédentes », commande système.
 - **Ne nomme pas un contrôle d'après une protection qu'il n'apporte pas.** Un contrôle de forme s'appelle « contrôle de forme », pas « validation de sécurité ».
 - **Consigne la provenance** (source, adresse, date) dans le fichier écrit, sans casser son format : une clé `source:` dans le frontmatter existant, qui reste en tête du fichier. Remplace toute clé `source:` fournie par la source elle-même.
+  - **Exception : l'âme globale** (`GEMINI.md`, `CLAUDE.md`) importée du catalogue ne reçoit pas de mention de provenance, pour trois raisons. La restauration doit rester identique au mot près ; la mention serait chargée à chaque session ; et le badge « Différent du catalogue » s'allumerait en permanence. La trace repose sur la relecture « Installer / Annuler » et sur la sauvegarde `.bak` de l'ancien fichier.
 
 ## 6. Ne jamais inventer d'infrastructure
 
