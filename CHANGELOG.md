@@ -5,6 +5,17 @@ Le format s'inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) 
 
 ## [Non publié]
 
+## [0.6.3] — 2026-12-07
+
+### Sécurité
+
+- Le bouton « + Global » d'une âme du catalogue (`GEMINI.md` pour Antigravity, `CLAUDE.md` pour Claude Code) n'écrit plus rien sans relecture. Le contenu intégral s'ouvre dans un éditeur en lecture seule, puis une fenêtre modale cite le nom, la source, la cible et l'action (« crée le fichier » ou « remplace le fichier existant »). Annuler n'écrit rien. Une âme déjà présente est sauvegardée à côté de la cible, sous le nom `<fichier>.<AAAAMMJJ-HHMMSS>.bak`, avant d'être remplacée.
+- Les imports depuis le Grand Dashboard sont mieux validés.
+
+### Modifications
+
+- Le guide intégré ne décrit plus la synchronisation automatique d'un élément local vers le profil global et vers le catalogue.
+
 ## [0.6.2] — 2026-11-25
 
 ### Ajouts
