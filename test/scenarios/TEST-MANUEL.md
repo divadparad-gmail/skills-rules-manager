@@ -18,7 +18,7 @@ Chaque partie donne les commandes exactes, une par bloc de code, et le résultat
 | 7 | Arguments invalides | Terminal |
 | 8 | Nettoyage | Terminal, puis hôte |
 | 9 | Profil Antigravity : pastille, badge glob et seconde jauge selon le profil (à faire entre les parties 2 et 3) | Hôte |
-| 10 | « + Global » sur l'âme : relecture, Annuler, Installer, .bak (partie autonome, sans le banc) | Onglets A et B, puis VS Code de test isolé |
+| 10 | « + Global » sur l'âme : relecture, Cancel, Installer, .bak (partie autonome, sans le banc) | Onglets A et B, puis VS Code de test isolé |
 
 **Où lancer quoi.** Le « terminal » est celui de la fenêtre principale de VS Code, ouverte sur le dépôt. L'« hôte » est la fenêtre « [Extension Development Host] » ouverte à la partie 1. Ne cliquez jamais sur un bouton de l'extension dans la fenêtre principale (voir les « Pièges connus »).
 
@@ -381,7 +381,7 @@ Dans les paramètres utilisateur de l'hôte, choisissez de nouveau `auto` (ou «
 
 Attendu : la pastille et son infobulle sont de nouveau celles de l'étape 9.1. Revenez ensuite à la partie 3.
 
-## 10 — « + Global » sur l'âme : relecture, Annuler, Installer, .bak
+## 10 — « + Global » sur l'âme : relecture, Cancel, Installer, .bak
 
 **Ce qu'on vérifie.** Le bouton « + Global » d'une âme du catalogue (`GEMINI.md`, puis `CLAUDE.md`) affiche le contenu intégral dans un document en lecture seule, puis une fenêtre modale « Installer / Cancel » qui cite le nom, la source, la cible et l'action (« crée » ou « remplace »). « Cancel » n'écrit rien. « Installer » crée la cible, ou bien sauvegarde l'ancien fichier en `.bak` avant de le remplacer.
 
@@ -606,7 +606,7 @@ Si le bouton était devenu inactif avant le clic (« ✓ Global »), notez « c 
 
 5. **VS Code de test** : cliquez sur « Recharger ». Attendu : le bouton redevient « + Global », et la colonne Global revient à `(0)`, avec « Aucun élément global ».
 6. **VS Code de test** : cliquez sur « + Global ». Attendu : l'onglet en lecture seule, puis la fenêtre modale avec « Action : crée le fichier. », sans mention de `.bak`. Cliquez sur « Installer ». Attendu : la notification « Import réussi ! "GEMINI.md" a été copié vers Global PC. ».
-7. Onglet **A** : relancez la même commande `Get-ChildItem` qu'au point 3. Attendu : un seul fichier, `GEMINI.md`, de 57 octets, sans `.bak`. `Get-Content -LiteralPath "$racine\home\.gemini\GEMINI.md"` montre `MARQUE-CATALOGUE-GEMINI`.
+7. Onglet **A** : relancez la même commande `Get-ChildItem` qu'au point 3. Attendu : un seul fichier, `GEMINI.md`, de 57 octets, sans `.bak`. `Get-Content -LiteralPath "$racine\home\.gemini\GEMINI.md"` montre `MARQUE-CATALOGUE-GEMINI` (contrôle ajouté, non joué le 2026-12-07).
 
 ### 10.6 — Claude Code : le même parcours (cas d, testé)
 
@@ -641,7 +641,7 @@ Si le bouton était devenu inactif avant le clic (« ✓ Global »), notez « c 
    Get-ChildItem -LiteralPath "$racine\home\.claude" -File | Select-Object Name, Length
    ```
 
-   Attendu : `CLAUDE.md` (57 octets) et `CLAUDE.md.<AAAAMMJJ-HHMMSS>.bak` (8 octets). `Get-Content -LiteralPath "$racine\home\.claude\CLAUDE.md"` montre `MARQUE-CATALOGUE-CLAUDE`.
+   Attendu : `CLAUDE.md` (57 octets) et `CLAUDE.md.<AAAAMMJJ-HHMMSS>.bak` (8 octets). `Get-Content -LiteralPath "$racine\home\.claude\CLAUDE.md"` montre `MARQUE-CATALOGUE-CLAUDE` (commande ajoutée ; contenu observé le 2026-12-07).
 5. Garde côté Claude. **VS Code de test** : fermez l'onglet `CLAUDE.md`, puis cliquez sur « Recharger ». Attendu :
    - la carte du catalogue affiche « ✓ Global », grisé ;
    - la colonne Global affiche `(1) ~/.claude/CLAUDE.md`, avec une carte « Always-On » qui contient `MARQUE-CATALOGUE-CLAUDE` ;
@@ -713,4 +713,4 @@ Si le bouton était devenu inactif avant le clic (« ✓ Global »), notez « c 
 | 2026-10-23 | `2dde2ba` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | – | – | 9 : partie ajoutée le 2026-11-03. 5 : date de `.mcp.json` restaurée avec 1 ms d'avance (arrondi). 7 : commande collée deux fois, pile d'appels affichée ; `--force` non essayé. 8 : le dossier temporaire s'appelait alors `vscode-hote-l2b`. Les écarts des parties 5 et 7 sont corrigés par `1a9f18c` et couverts par des tests automatiques ; ils ont été revérifiés à la main le 2026-11-04. |
 | 2026-11-04 | `1851945` | ✅ | ✅ | ✅ | – | ✅ | ✅ | – | ✅ | ✅ | ✅ | – | 2 : la notification de déploiement se masque d'elle-même ; elle reste dans le centre de notifications (cloche). 3 et 6 : non jouées, code inchangé depuis le passage conforme du 2026-10-23 (inspection L11). 5 : empreintes et dates identiques à la milliseconde, correctif `1a9f18c` vérifié ; fin de la notification coupée à l'écran, non lue. 7 : `--force` et commande collée deux fois, erreur nommée sans pile d'appels, correctif `1a9f18c` vérifié. 9 : premier passage ; `auto` (2.6.0 détecté), `2.5.5` forcé, `2.6.0` forcé et retour à `auto` conformes, sans rechargement. Faute cosmétique dans l'infobulle de la pastille : « Comportement de Antigravity » (reportée). |
 | 2026-11-17 | `d5d96f0` (0.5.1) | ✅ | ✅ | ✅ | – | ✅ | ✅ | – | ✅ | ✅ | ✅ | – | 3 et 6 : non jouées, code du banc inchangé. 5 : un skill désactivé par erreur pendant la partie 9, puis rétabli. Vérifications de la 0.5.1 dans VS Code et dans Antigravity : conformes. |
-| 2026-12-07 | `dffd5d7` | – | – | – | – | – | – | – | – | – | – | ✅ | Partie 10 seule, premier passage, avec VS Code 1.149.0 et la construction `npm run bundle`. Tous les cas sont conformes, côté Antigravity comme côté Claude Code : contrôle préalable, cas a (relecture, puis « Cancel »), cas c (remplacement et `.bak`), garde « ✓ Global » après « Recharger », cas b (création sans `.bak`) ; 10.7 : `Compare-Object` sans sortie, vrais `GEMINI.md` et `CLAUDE.md` inchangés. Le contrôle de la lecture seule n'a pas été rejoué côté Claude Code (même mécanisme, déduit). Améliorations notées, sans blocage : la source tronquée dans la fenêtre modale, et la lecture du vrai `CLAUDE.md` par les dossiers parents (10.6). |
+| 2026-12-07 | `dffd5d7` (code de la 0.6.3) | – | – | – | – | – | – | – | – | – | – | ✅ | Partie 10 seule, premier passage, avec VS Code 1.149.0, jouée sur la construction `npm run bundle` et non sur le VSIX ; le VSIX de la 0.6.3 fait l'objet d'un contrôle visuel séparé. Parties 0 à 9 non jouées : selon `git diff --stat v0.6.2..HEAD`, aucun fichier du banc d'essai (parties 0 à 8) ni du profil Antigravity (partie 9) n'a changé depuis la 0.6.2. Tous les cas sont conformes, côté Antigravity comme côté Claude Code : contrôle préalable, cas a (relecture, puis « Cancel »), cas c (remplacement et `.bak`), garde « ✓ Global » après « Recharger », cas b (création sans `.bak`) ; 10.7 : `Compare-Object` sans sortie, vrais `GEMINI.md` et `CLAUDE.md` inchangés. Le contrôle de la lecture seule n'a pas été rejoué côté Claude Code (même mécanisme, déduit). Améliorations notées, sans blocage : la source tronquée dans la fenêtre modale, et la lecture du vrai `CLAUDE.md` par les dossiers parents (10.6). |
