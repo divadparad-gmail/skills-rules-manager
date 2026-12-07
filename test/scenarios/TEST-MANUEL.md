@@ -1,8 +1,8 @@
 # Test manuel du banc d'essai
 
-Ce document décrit le test manuel du banc d'essai dans l'hôte de développement de VS Code : déploiement, sauvegarde des vrais fichiers, avertissements, fixture modifiée, restauration à l'identique, scripts npm et arguments invalides. Il a été établi le **2026-10-23**, lors du lot L2b. La partie 9, ajoutée le **2026-11-03** à la fin du chantier « Antigravity IDE 2.6.0 », vérifie le profil Antigravity (pastille, badge glob, seconde jauge) pendant que le banc est déployé. Le fonctionnement du banc d'essai est décrit dans le [README.md](README.md).
+Ce document décrit le test manuel du banc d'essai dans l'hôte de développement de VS Code : déploiement, sauvegarde des vrais fichiers, avertissements, fixture modifiée, restauration à l'identique, scripts npm et arguments invalides. Il a été établi le **2026-10-23**, lors du lot L2b. La partie 9, ajoutée le **2026-11-03** à la fin du chantier « Antigravity IDE 2.6.0 », vérifie le profil Antigravity (pastille, badge glob, seconde jauge) pendant que le banc est déployé. La partie 10, ajoutée le **2026-12-06** avec le lot de sécurité « âme Antigravity », vérifie le bouton « + Global » d'une âme du catalogue dans une instance isolée, sans toucher au vrai profil ; elle se joue seule, sans le banc. Le fonctionnement du banc d'essai est décrit dans le [README.md](README.md).
 
-Chaque partie donne les commandes exactes, une par bloc de code, et le résultat attendu de chacune. Les commandes se lancent dans **PowerShell 7**, depuis la racine du dépôt, et dans **le même terminal du début à la fin** : plusieurs variables (`$utf8`, `$avant`, `$datesAvant`, `$h02`, `$code`, `$profilHote`) servent d'une partie à l'autre.
+Chaque partie donne les commandes exactes, une par bloc de code, et le résultat attendu de chacune. Les commandes se lancent dans **PowerShell 7**, depuis la racine du dépôt, et dans **le même terminal du début à la fin** : plusieurs variables (`$utf8`, `$avant`, `$datesAvant`, `$h02`, `$code`, `$profilHote`) servent d'une partie à l'autre. La partie 10 fait exception : elle utilise deux consoles, décrites dans la partie.
 
 ## Tableau récapitulatif
 
@@ -18,6 +18,7 @@ Chaque partie donne les commandes exactes, une par bloc de code, et le résultat
 | 7 | Arguments invalides | Terminal |
 | 8 | Nettoyage | Terminal, puis hôte |
 | 9 | Profil Antigravity : pastille, badge glob et seconde jauge selon le profil (à faire entre les parties 2 et 3) | Hôte |
+| 10 | « + Global » sur l'âme : relecture, Annuler, Installer, .bak (partie autonome, sans le banc) | Deux consoles, puis hôte isolé |
 
 **Où lancer quoi.** Le « terminal » est celui de la fenêtre principale de VS Code, ouverte sur le dépôt. L'« hôte » est la fenêtre « [Extension Development Host] » ouverte à la partie 1. Ne cliquez jamais sur un bouton de l'extension dans la fenêtre principale (voir les « Pièges connus »).
 
@@ -380,6 +381,203 @@ Dans les paramètres utilisateur de l'hôte, choisissez de nouveau `auto` (ou «
 
 Attendu : la pastille et son infobulle sont de nouveau celles de l'étape 9.1. Revenez ensuite à la partie 3.
 
+## 10 — « + Global » sur l'âme : relecture, Annuler, Installer, .bak
+
+**Ce qu'on vérifie.** Le bouton « + Global » d'une âme du catalogue (`GEMINI.md`, puis `CLAUDE.md`) affiche le contenu intégral dans un document en lecture seule, puis une fenêtre « Installer / Annuler » qui cite le nom, la source, la cible et l'action (« crée » ou « remplace »). « Annuler » n'écrit rien. « Installer » crée la cible, ou bien sauvegarde l'ancien fichier en `.bak` avant de le remplacer.
+
+**Sans toucher au vrai profil.** La partie se joue seule, sans le banc d'essai. L'hôte tourne dans une instance isolée (`--user-data-dir`, `--extensions-dir`), lancée depuis une **console B** où `USERPROFILE` et `HOME` sont redirigés vers `%TEMP%\srm-scenario-15-4\home`. L'hôte hérite de ces variables (voir les « Pièges connus »). Toutes les autres commandes se lancent dans la **console A**, le terminal habituel, à la racine du dépôt, où `USERPROFILE` n'est **jamais** redirigé.
+
+### 10.0 — Empreinte des vrais fichiers (OBLIGATOIRE, avant tout)
+
+Console A :
+
+```powershell
+$vraies = "$env:USERPROFILE\.gemini\GEMINI.md", "$env:USERPROFILE\.claude\CLAUDE.md"
+```
+
+Attendu : aucune sortie.
+
+```powershell
+$avantAme = foreach ($f in $vraies) { if (Test-Path -LiteralPath $f) { "$f | $((Get-FileHash -LiteralPath $f).Hash) | $((Get-Item -LiteralPath $f).LastWriteTimeUtc.ToString('o'))" } else { "$f | absent" } }
+```
+
+```powershell
+$avantAme
+```
+
+Attendu : deux lignes, chacune avec le chemin, l'empreinte SHA-256 et la date UTC, ou bien « absent ». Gardez la console A ouverte jusqu'à l'étape 10.7.
+
+### 10.1 — Préparation
+
+Console A :
+
+```powershell
+$racine = Join-Path $env:TEMP "srm-scenario-15-4"
+```
+
+```powershell
+Test-Path $racine
+```
+
+Attendu : `False`. Sinon, fermez toute instance qui l'utilise, puis supprimez ce dossier avant de continuer.
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$racine\home", "$racine\ud", "$racine\ext", "$racine\projet", "$racine\catalogue\nas", "$racine\catalogue\backup_cerveau_ia\.gemini", "$racine\catalogue\backup_cerveau_ia\.claude" | Out-Null
+```
+
+```powershell
+Set-Content -Path "$racine\catalogue\backup_cerveau_ia\.gemini\GEMINI.md" -Value "# Âme du catalogue (partie 10)`nMARQUE-CATALOGUE-GEMINI" -Encoding utf8NoBOM
+```
+
+```powershell
+Set-Content -Path "$racine\catalogue\backup_cerveau_ia\.claude\CLAUDE.md" -Value "# Âme du catalogue (partie 10)`nMARQUE-CATALOGUE-CLAUDE" -Encoding utf8NoBOM
+```
+
+```powershell
+npm run bundle
+```
+
+Attendu : aucune sortie pour les quatre premières commandes, puis `[esbuild] construction terminée.`
+
+Ouvrez la **console B** : une nouvelle fenêtre PowerShell 7, hors de VS Code. Placez-vous à la racine du dépôt avec `Set-Location <dépôt>`, puis :
+
+```powershell
+$racine = Join-Path $env:TEMP "srm-scenario-15-4"
+```
+
+```powershell
+$env:USERPROFILE = "$racine\home"
+```
+
+```powershell
+$env:HOME = "$racine\home"
+```
+
+```powershell
+$code = "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd"
+```
+
+```powershell
+& $code --user-data-dir "$racine\ud" --extensions-dir "$racine\ext" --disable-extensions --extensionDevelopmentPath "$PWD" "$racine\projet"
+```
+
+Attendu : une fenêtre « [Extension Development Host] » s'ouvre sur le dossier `projet`. Choisissez « Continue without Signing In » et faites confiance au dossier si VS Code le demande.
+
+### 10.2 — Contrôle préalable
+
+Dans la console B, affichez le chemin du catalogue avec `"$racine\catalogue\nas"`. Dans l'hôte, ouvrez « Preferences: Open User Settings », puis donnez ce chemin à `skillsManager.nasPath`. Ouvrez le Grand Dashboard, puis cliquez sur la pilule « ANTIGRAVITY » de l'en-tête.
+
+Attendu :
+
+- Le catalogue est en ligne et montre la carte `GEMINI.md`, avec un bouton « + Global » actif.
+- Dans la colonne Global, la ligne 🧬 `~/.gemini/GEMINI.md` a un compteur à 0, et son chemin complet (infobulle) est sous `…\srm-scenario-15-4\home\.gemini`.
+- La pastille du profil peut indiquer « (non détecté) », car le dossier personnel redirigé est vide : ce n'est pas un écart.
+
+**ARRÊT** si le chemin de l'âme globale n'est pas sous `…\srm-scenario-15-4\home`, ou si `nasPath` n'est pas accepté (catalogue hors ligne ou en erreur). Ne cliquez alors sur rien d'autre : fermez l'hôte, passez à l'étape 10.7, puis rejouez la partie avec le moyen de repli (ci-dessous), ou arrêtez-vous.
+
+**Moyen de repli.** Lancez l'hôte depuis une console B **sans** redirection de `USERPROFILE` et de `HOME`. Dans les paramètres utilisateur de l'hôte, donnez la valeur `<racine>\home\.gemini\config` à `skillsManager.globalPath`, et `<racine>\home\.claude` à `skillsManager.claudeGlobalPath`, où `<racine>` est la valeur affichée par `$racine`. Le contrôle préalable s'applique de la même façon. Avec ce moyen, l'extension lit encore d'autres parties du vrai profil (MCP, mémoire de Claude Code) : ne cliquez que sur les boutons du scénario.
+
+### 10.3 — Antigravity : Annuler (cas a)
+
+Dans l'hôte, cliquez sur « + Global » de la carte `GEMINI.md` du catalogue.
+
+Attendu :
+
+- Un document en lecture seule s'ouvre, avec exactement les deux lignes de la source, dont `MARQUE-CATALOGUE-GEMINI`.
+- Une fenêtre modale demande « Installer l'âme « GEMINI.md » depuis le catalogue ? ». Son détail cite la source (`…\catalogue\backup_cerveau_ia\.gemini\GEMINI.md`), la cible (`…\home\.gemini\GEMINI.md`) et « Action : crée le fichier. ».
+
+Cliquez sur « Annuler » (ou « Cancel »). Attendu : le message « Import de "GEMINI.md" annulé : rien n'a été écrit. ».
+
+Console A :
+
+```powershell
+Test-Path "$racine\home\.gemini\GEMINI.md"
+```
+
+Attendu : `False`.
+
+### 10.4 — Antigravity : remplacement et .bak (cas c)
+
+**N'actualisez pas** la vue. Console A :
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$racine\home\.gemini" | Out-Null
+```
+
+```powershell
+Set-Content -Path "$racine\home\.gemini\GEMINI.md" -Value "ANCIEN" -Encoding utf8NoBOM
+```
+
+Dans l'hôte, cliquez de nouveau sur « + Global » de la carte `GEMINI.md`.
+
+Attendu : le détail de la fenêtre dit « Action : remplace le fichier existant ; l'ancien contenu sera sauvegardé dans GEMINI.md.<AAAAMMJJ-HHMMSS>.bak, à côté de la cible. ». Cliquez sur « Installer ». Attendu : un message d'import réussi qui cite le chemin de la sauvegarde.
+
+Console A :
+
+```powershell
+Get-Content -LiteralPath "$racine\home\.gemini\GEMINI.md"
+```
+
+Attendu : les deux lignes de la source, dont `MARQUE-CATALOGUE-GEMINI`.
+
+```powershell
+Get-ChildItem -LiteralPath "$racine\home\.gemini" -Filter "GEMINI.md.*.bak" | Get-Content
+```
+
+Attendu : `ANCIEN`.
+
+Si le bouton est devenu inactif avant le clic (« ✓ Global »), notez « c non atteignable » dans la grille : ce cas reste couvert par le test automatique `test/common-import-ame-globale.test.ts` (test 3).
+
+### 10.5 — La garde, puis la création (cas b)
+
+Dans l'hôte, cliquez sur « Actualiser tous les scanners ». Attendu : la carte `GEMINI.md` du catalogue affiche « ✓ Global », et le bouton est inactif.
+
+Console A :
+
+```powershell
+Remove-Item -LiteralPath "$racine\home\.gemini" -Recurse -Force
+```
+
+Dans l'hôte, actualisez de nouveau. Attendu : « + Global » est de nouveau actif. Cliquez dessus : la fenêtre dit « Action : crée le fichier. ». Cliquez sur « Installer ».
+
+Console A :
+
+```powershell
+Get-ChildItem -LiteralPath "$racine\home\.gemini" -File | Select-Object -ExpandProperty Name
+```
+
+Attendu : seulement `GEMINI.md`, sans `.bak`. `Get-Content` sur ce fichier montre `MARQUE-CATALOGUE-GEMINI`.
+
+### 10.6 — Claude Code : le même parcours (cas d)
+
+Dans le Grand Dashboard, cliquez sur la pilule « CLAUDE ». Rejouez les étapes 10.3 à 10.5 avec la carte `CLAUDE.md` du catalogue, `MARQUE-CATALOGUE-CLAUDE`, et le dossier `$racine\home\.claude` à la place de `$racine\home\.gemini`.
+
+Attendu : les mêmes résultats. La cible est `…\home\.claude\CLAUDE.md`, et la sauvegarde `CLAUDE.md.<AAAAMMJJ-HHMMSS>.bak`.
+
+### 10.7 — Fin et comparaison (OBLIGATOIRE)
+
+Fermez la fenêtre de l'hôte, puis la console B. Console A :
+
+```powershell
+Remove-Item -LiteralPath $racine -Recurse -Force
+```
+
+```powershell
+Test-Path $racine
+```
+
+Attendu : `False`.
+
+```powershell
+$apresAme = foreach ($f in $vraies) { if (Test-Path -LiteralPath $f) { "$f | $((Get-FileHash -LiteralPath $f).Hash) | $((Get-Item -LiteralPath $f).LastWriteTimeUtc.ToString('o'))" } else { "$f | absent" } }
+```
+
+```powershell
+Compare-Object $avantAme $apresAme
+```
+
+Attendu : **aucune sortie**. La moindre différence d'empreinte ou de date est un **échec bloquant de la publication**.
+
 ---
 
 ## Pièges connus
@@ -390,14 +588,15 @@ Attendu : la pastille et son infobulle sont de nouveau celles de l'étape 9.1. R
 - **L'hôte hérite des variables d'environnement du terminal** qui l'a lancé. `--disable-extensions` empêche les autres extensions d'y accéder.
 - **Ne vous connectez à aucun compte dans l'hôte** : le dossier temporaire garderait des informations d'identification jusqu'à sa suppression.
 - **Les dates sont en UTC** (`LastWriteTimeUtc`).
+- **Partie 10 : ne redirigez jamais `USERPROFILE` dans la console A.** Les variables `$vraies`, `$avantAme` et `$racine` de la console A servent jusqu'à l'étape 10.7 ; la console B ne sert qu'à lancer l'hôte.
 - **Le « doublon actif » côté Claude Code.** La jauge Claude Code compte comme doublon actif le `CLAUDE.md` global et celui du projet. Ce comportement connu est à l'étude : ce n'est pas un échec du test.
 
 ## Grille de résultats
 
 À remplir à chaque passage : ✅ conforme, ❌ écart (à décrire dans les remarques), – non exécuté.
 
-| Date | Commit ou version | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | Remarques |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2026-10-23 | `2dde2ba` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | – | 9 : partie ajoutée le 2026-11-03. 5 : date de `.mcp.json` restaurée avec 1 ms d'avance (arrondi). 7 : commande collée deux fois, pile d'appels affichée ; `--force` non essayé. 8 : le dossier temporaire s'appelait alors `vscode-hote-l2b`. Les écarts des parties 5 et 7 sont corrigés par `1a9f18c` et couverts par des tests automatiques ; ils ont été revérifiés à la main le 2026-11-04. |
-| 2026-11-04 | `1851945` | ✅ | ✅ | ✅ | – | ✅ | ✅ | – | ✅ | ✅ | ✅ | 2 : la notification de déploiement se masque d'elle-même ; elle reste dans le centre de notifications (cloche). 3 et 6 : non jouées, code inchangé depuis le passage conforme du 2026-10-23 (inspection L11). 5 : empreintes et dates identiques à la milliseconde, correctif `1a9f18c` vérifié ; fin de la notification coupée à l'écran, non lue. 7 : `--force` et commande collée deux fois, erreur nommée sans pile d'appels, correctif `1a9f18c` vérifié. 9 : premier passage ; `auto` (2.6.0 détecté), `2.5.5` forcé, `2.6.0` forcé et retour à `auto` conformes, sans rechargement. Faute cosmétique dans l'infobulle de la pastille : « Comportement de Antigravity » (reportée). |
-| 2026-11-17 | `d5d96f0` (0.5.1) | ✅ | ✅ | ✅ | – | ✅ | ✅ | – | ✅ | ✅ | ✅ | 3 et 6 : non jouées, code du banc inchangé. 5 : un skill désactivé par erreur pendant la partie 9, puis rétabli. Vérifications de la 0.5.1 dans VS Code et dans Antigravity : conformes. |
+| Date | Commit ou version | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Remarques |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-10-23 | `2dde2ba` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | – | – | 9 : partie ajoutée le 2026-11-03. 5 : date de `.mcp.json` restaurée avec 1 ms d'avance (arrondi). 7 : commande collée deux fois, pile d'appels affichée ; `--force` non essayé. 8 : le dossier temporaire s'appelait alors `vscode-hote-l2b`. Les écarts des parties 5 et 7 sont corrigés par `1a9f18c` et couverts par des tests automatiques ; ils ont été revérifiés à la main le 2026-11-04. |
+| 2026-11-04 | `1851945` | ✅ | ✅ | ✅ | – | ✅ | ✅ | – | ✅ | ✅ | ✅ | – | 2 : la notification de déploiement se masque d'elle-même ; elle reste dans le centre de notifications (cloche). 3 et 6 : non jouées, code inchangé depuis le passage conforme du 2026-10-23 (inspection L11). 5 : empreintes et dates identiques à la milliseconde, correctif `1a9f18c` vérifié ; fin de la notification coupée à l'écran, non lue. 7 : `--force` et commande collée deux fois, erreur nommée sans pile d'appels, correctif `1a9f18c` vérifié. 9 : premier passage ; `auto` (2.6.0 détecté), `2.5.5` forcé, `2.6.0` forcé et retour à `auto` conformes, sans rechargement. Faute cosmétique dans l'infobulle de la pastille : « Comportement de Antigravity » (reportée). |
+| 2026-11-17 | `d5d96f0` (0.5.1) | ✅ | ✅ | ✅ | – | ✅ | ✅ | – | ✅ | ✅ | ✅ | – | 3 et 6 : non jouées, code du banc inchangé. 5 : un skill désactivé par erreur pendant la partie 9, puis rétabli. Vérifications de la 0.5.1 dans VS Code et dans Antigravity : conformes. |
