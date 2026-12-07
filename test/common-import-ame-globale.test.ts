@@ -36,6 +36,7 @@ require.cache['vscode'] = {
 } as any;
 
 import { ImportOptions, ImportService } from '../src/services/ImportService';
+import { ANTIGRAVITY_PROFILES } from '../src/antigravity/behavior';
 import { getUserHome } from '../src/utils/paths';
 import { ResourceItem, TargetTool, WorkspaceContext } from '../src/types';
 
@@ -282,4 +283,106 @@ describe('Suite de Tests : carte retrouvée par le serveur pour les autres impor
     assert.ok(!fs.existsSync(path.join(path.dirname(profilAntigravity), 'GEMINI.md')), 'La cible ne doit pas être créée');
     verifierGardeVide();
   });
+});
+
+/**
+ * Règles, workflows et skills : la carte demandée par la page est retrouvée parmi les cartes connues
+ * du serveur, vers le Global comme vers le Local (Antigravity et Claude Code). Chaque cas a un refus,
+ * avec un critère de correspondance différent (chemin, identifiant, portée ou type), et un témoin.
+ */
+describe('Suite de Tests : carte retrouvée par le serveur pour les règles, les workflows et le Local', () => {
+  type Critere = 'chemin' | 'identifiant' | 'portee' | 'type';
+  type Cas = {
+    numero: number;
+    type: 'rule' | 'workflow' | 'skill';
+    destination: 'global' | 'local';
+    tool: TargetTool;
+    critere: Critere;
+    /** Fichier écrit par un import réussi, relatif à la racine du test. */
+    cible: () => string;
+  };
+
+  const MARQUE = 'MARQUE-CARTE-CONNUE';
+  const libelles: Record<Cas['type'], string> = { rule: 'Règle', workflow: 'Workflow', skill: 'Skill' };
+  const destinations = (c: Cas) =>
+    c.destination === 'global' ? 'le Global' : `le Local (${c.tool === 'antigravity' ? 'Antigravity' : 'Claude Code'})`;
+  const raisons: Record<Critere, string> = {
+    chemin: 'un chemin source différent de celui de la carte connue',
+    identifiant: 'un identifiant inconnu du serveur',
+    portee: 'une portée différente de celle de la carte connue',
+    type: 'un type différent de celui de la carte connue',
+  };
+
+  const CAS: Cas[] = [
+    { numero: 9, type: 'rule', destination: 'global', tool: 'antigravity', critere: 'chemin', cible: () => path.join(profilAntigravity, 'rules', 'ma-regle.md') },
+    { numero: 11, type: 'rule', destination: 'local', tool: 'antigravity', critere: 'identifiant', cible: () => path.join(projet, '.agents', 'rules', 'ma-regle.md') },
+    { numero: 13, type: 'rule', destination: 'local', tool: 'claude-code', critere: 'portee', cible: () => path.join(projet, '.claude', 'rules', 'ma-regle.md') },
+    { numero: 15, type: 'workflow', destination: 'global', tool: 'antigravity', critere: 'type', cible: () => path.join(profilAntigravity, 'skills', 'wf-mon-flux', 'SKILL.md') },
+    { numero: 17, type: 'workflow', destination: 'local', tool: 'antigravity', critere: 'chemin', cible: () => path.join(projet, '.agents', 'skills', 'wf-mon-flux', 'SKILL.md') },
+    { numero: 19, type: 'workflow', destination: 'local', tool: 'claude-code', critere: 'identifiant', cible: () => path.join(projet, '.claude', 'skills', 'wf-mon-flux', 'SKILL.md') },
+    { numero: 21, type: 'skill', destination: 'local', tool: 'antigravity', critere: 'portee', cible: () => path.join(projet, '.agents', 'skills', 'mon-skill', 'SKILL.md') },
+    { numero: 23, type: 'skill', destination: 'local', tool: 'claude-code', critere: 'type', cible: () => path.join(projet, '.claude', 'skills', 'mon-skill', 'SKILL.md') },
+  ];
+
+  /** Crée la ressource du catalogue (ou sa copie « ailleurs ») et renvoie son chemin. */
+  function ecrireRessource(type: Cas['type'], dossierParent: string, contenu: string): string {
+    if (type === 'rule') {
+      const fichier = path.join(dossierParent, 'rules', 'ma-regle.md');
+      fs.mkdirSync(path.dirname(fichier), { recursive: true });
+      fs.writeFileSync(fichier, `---\ntrigger: always_on\n---\n${contenu}\n`, 'utf8');
+      return fichier;
+    }
+    const id = type === 'workflow' ? 'wf-mon-flux' : 'mon-skill';
+    const dossier = path.join(dossierParent, 'skills', id);
+    fs.mkdirSync(dossier, { recursive: true });
+    fs.writeFileSync(path.join(dossier, 'SKILL.md'), `---\nname: ${id}\ndescription: Ressource du catalogue.\n---\n${contenu}\n`, 'utf8');
+    return dossier;
+  }
+
+  function carteConnue(c: Cas): ResourceItem {
+    const chemin = ecrireRessource(c.type, catalogue, MARQUE);
+    const id = c.type === 'rule' ? 'ma-regle.md' : c.type === 'workflow' ? 'wf-mon-flux' : 'mon-skill';
+    return carte({ id, type: c.type, scope: 'nas', path: chemin, targetTool: c.tool });
+  }
+
+  /** Demande qui ne diffère de la carte connue que par le critère du cas. */
+  function demandeDifferente(c: Cas, connue: ResourceItem): ResourceItem {
+    switch (c.critere) {
+      case 'chemin':
+        return { ...connue, path: ecrireRessource(c.type, path.join(racine, 'ailleurs'), 'AUTRE-CONTENU') };
+      case 'identifiant':
+        return { ...connue, id: `${connue.id}-inconnu` };
+      case 'portee':
+        return { ...connue, scope: 'global' };
+      case 'type':
+        return { ...connue, type: connue.type === 'skill' ? 'workflow' : 'skill' };
+    }
+  }
+
+  const optionsCas = (connue: ResourceItem) => options({ knownItems: [connue], antigravityProfile: ANTIGRAVITY_PROFILES['2.6.0'] });
+
+  for (const c of CAS) {
+    test(`${c.numero}. ${libelles[c.type]} vers ${destinations(c)} : une demande avec ${raisons[c.critere]} est refusée, rien n’est écrit`, async () => {
+      const connue = carteConnue(c);
+
+      const res = await ImportService.importResource(demandeDifferente(c, connue), c.destination, espaceDeTravail(c.tool), optionsCas(connue));
+
+      assert.strictEqual(res.success, false, 'La demande doit être refusée');
+      assert.match(res.error ?? '', /ne correspond à aucune ressource chargée/, 'Le refus doit venir de la carte connue');
+      assert.deepStrictEqual(listerFichiers(projet), [], 'Rien ne doit être écrit dans le projet');
+      assert.deepStrictEqual(listerFichiers(path.join(racine, 'profil')), [], 'Rien ne doit être écrit dans le profil global');
+      verifierGardeVide();
+    });
+
+    test(`${c.numero + 1}. Témoin : ${libelles[c.type]} vers ${destinations(c)} : une demande qui correspond à la carte connue est importée`, async () => {
+      const connue = carteConnue(c);
+
+      const res = await ImportService.importResource({ ...connue }, c.destination, espaceDeTravail(c.tool), optionsCas(connue));
+
+      assert.strictEqual(res.success, true, res.error);
+      assert.ok(fs.existsSync(c.cible()), `Le fichier doit être écrit : ${path.relative(racine, c.cible())}`);
+      assert.ok(fs.readFileSync(c.cible(), 'utf8').includes(MARQUE), 'Le contenu écrit doit être celui de la carte connue');
+      verifierGardeVide();
+    });
+  }
 });
